@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Baseball Hit!</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:#1a5c1a;font-family:'Segoe UI',sans-serif;display:flex;justify-content:center;align-items:center;height:100vh;overflow:hidden;user-select:none}
+canvas{border-radius:12px;box-shadow:0 8px 32px rgba(0,0,0,0.4);cursor:pointer}
+</style>
+</head>
+<body>
+<canvas id="c" width="480" height="640"></canvas>
+<script>
+const c=document.getElementById('c'),ctx=c.getContext('2d');
+let W=480,H=640;
+
+// State
+let ball={x:240,y:-20,vy:0,vx:0,active:false,hit:false,r:12};
+let bat={x:240,y:520,angle:0,swinging:false,swingFrame:0};
+let score=0,streak=0,best=0,misses=0,pitchTimer=0,particles=[];
+let state='ready'; // ready, pitched, swinging, result
+
+function resetBall(){
+  ball.x=230+Math.random()*20;
+  ball.y=-20;
+  ball.vy=3+score*0.08;
+  if(ball.vy>7)ball.vy=7;
+  ball.vx=(Math.random()-0.5)*1.2;
+  ball.active=true;
+  ball.hit=false;
+  state='pitched';
+}
+
+function swing(mx,my){
+  if(state!=='pitched')return;
+  bat.swinging=true;
+  bat.swingFrame=0;
+  bat.x=mx;
+  state='swinging';
+
+  // Check hit
+  const dx=ball.x-mx,dy=ball.y-bat.y;
+  const dist=Math.sqrt(dx*dx+dy*dy);
+  if(dist<55&&ball.y>440&&ball.y<560){
+    ball.hit=true;
+    ball.vy=-12-Math.random()*4;
+    ball.vx=(ball.x-mx)*0.4+(Math.random()-0.5)*3;
+    const power=55-dist;
+    score++;
+    streak++;
+    if(streak>best)best=streak;
+    // Particles
+    for(let i=0;i<15;i++){
+      particles.push({x:ball.x,y:ball.y,vx:(Math.random()-0.5)*8,vy:-Math.random()*8-2,life:30+Math.random()*20,color:power>30?'#ffd700':'#fff'});
+    }
+  }
+}
+
+function pitch(){
+  if(state==='ready'){
+    pitchTimer++;
+    if(pitchTimer>60){pitchTimer=0;resetBall();}
+  }
+}
+
+c.addEventListener('click',e=>{
+  const r=c.getBoundingClientRect();
+  const mx=(e.clientX-r.left)*(W/r.width);
+  const my=(e.clientY-r.top)*(H/r.height);
+  if(state==='ready'||state==='result'){
+    if(state==='result'){state='ready';pitchTimer=40;}
+    else swing(mx,my);
+  } else swing(mx,my);
+});
+
+c.addEventListener('touchstart',e=>{
+  e.preventDefault();
+  const t=e.touches[0],r=c.getBoundingClientRect();
+  const mx=(t.clientX-r.left)*(W/r.width);
+  const my=(t.clientY-r.top)*(H/r.height);
+  if(state==='result'){state='ready';pitchTimer=40;}
+  else swing(mx,my);
+},{passive:false});
+
+function update(){
+  pitch();
+
+  if(ball.active){
+    ball.x+=ball.vx;
+    ball.y+=ball.vy;
+    if(!ball.hit)ball.vy+=0.04;
+    if(ball.hit)ball.vy+=0.15;
+
+    // Missed
+    if(!ball.hit&&ball.y>600){
+      ball.active=false;
+      streak=0;
+      misses++;
+      state='result';
+    }
+    // Hit ball off screen
+    if(ball.hit&&(ball.y<-50||ball.x<-50||ball.x>W+50)){
+      ball.active=false;
+      state='result';
+    }
+  }
+
+  if(bat.swinging){
+    bat.swingFrame++;
+    bat.angle=Math.sin(bat.swingFrame*0.3)*1.2;
+    if(bat.swingFrame>12){bat.swinging=false;bat.angle=0;}
+  }
+
+  particles=particles.filter(p=>{p.x+=p.vx;p.y+=p.vy;p.vy+=0.2;p.life--;return p.life>0;});
+}
+
+function draw(){
+  // Sky
+  const sky=ctx.createLinearGradient(0,0,0,H);
+  sky.addColorStop(0,'#1a3a6a');
+  sky.addColorStop(0.6,'#3a7a3a');
+  sky.addColorStop(1,'#2a5a1a');
+  ctx.fillStyle=sky;
+  ctx.fillRect(0,0,W,H);
+
+  // Field lines
+  ctx.strokeStyle='rgba(255,255,255,0.1)';
+  ctx.lineWidth=2;
+  ctx.beginPath();ctx.moveTo(240,200);ctx.lineTo(40,H);ctx.stroke();
+  ctx.beginPath();ctx.moveTo(240,200);ctx.lineTo(440,H);ctx.stroke();
+
+  // Mound
+  ctx.fillStyle='#8B7355';
+  ctx.beginPath();ctx.ellipse(240,180,30,10,0,0,Math.PI*2);ctx.fill();
+
+  // Pitcher (simple)
+  ctx.fillStyle='#ddd';
+  ctx.beginPath();ctx.arc(240,155,10,0,Math.PI*2);ctx.fill();
+  ctx.fillRect(235,165,10,25);
+  ctx.fillStyle='#444';
+  ctx.fillRect(232,190,7,15);ctx.fillRect(241,190,7,15);
+
+  // Home plate
+  ctx.fillStyle='#fff';
+  ctx.beginPath();
+  ctx.moveTo(230,540);ctx.lineTo(250,540);ctx.lineTo(255,548);ctx.lineTo(240,556);ctx.lineTo(225,548);
+  ctx.closePath();ctx.fill();
+
+  // Strike zone (guide)
+  if(state==='pitched'&&!ball.hit){
+    ctx.strokeStyle='rgba(255,255,255,0.15)';
+    ctx.lineWidth=1;
+    ctx.setLineDash([4,4]);
+    ctx.strokeRect(200,470,80,80);
+    ctx.setLineDash([]);
+  }
+
+  // Bat
+  ctx.save();
+  ctx.translate(bat.x,bat.y);
+  ctx.rotate(bat.angle);
+  ctx.fillStyle='#c4956a';
+  ctx.beginPath();ctx.roundRect(-4,-45,8,50,3);ctx.fill();
+  ctx.fillStyle='#a07850';
+  ctx.beginPath();ctx.roundRect(-5,-50,10,15,4);ctx.fill();
+  // Grip
+  ctx.fillStyle='#333';
+  ctx.fillRect(-3,0,6,12);
+  ctx.restore();
+
+  // Ball
+  if(ball.active){
+    ctx.save();
+    ctx.translate(ball.x,ball.y);
+    // Shadow
+    if(!ball.hit){
+      ctx.fillStyle='rgba(0,0,0,0.2)';
+      ctx.beginPath();ctx.ellipse(3,3,ball.r,ball.r*0.8,0,0,Math.PI*2);ctx.fill();
+    }
+    ctx.fillStyle='#fff';
+    ctx.beginPath();ctx.arc(0,0,ball.r,0,Math.PI*2);ctx.fill();
+    // Stitches
+    ctx.strokeStyle='#cc2222';ctx.lineWidth=1.5;
+    ctx.beginPath();ctx.arc(-3,0,6,0.5,2.5);ctx.stroke();
+    ctx.beginPath();ctx.arc(3,0,6,3.6,5.6);ctx.stroke();
+    ctx.restore();
+
+    // Trail when hit
+    if(ball.hit){
+      ctx.fillStyle='rgba(255,255,200,0.3)';
+      ctx.beginPath();ctx.arc(ball.x-ball.vx*2,ball.y-ball.vy*2,8,0,Math.PI*2);ctx.fill();
+      ctx.fillStyle='rgba(255,255,200,0.15)';
+      ctx.beginPath();ctx.arc(ball.x-ball.vx*4,ball.y-ball.vy*4,6,0,Math.PI*2);ctx.fill();
+    }
+  }
+
+  // Particles
+  for(const p of particles){
+    ctx.globalAlpha=p.life/50;
+    ctx.fillStyle=p.color;
+    ctx.beginPath();ctx.arc(p.x,p.y,3,0,Math.PI*2);ctx.fill();
+  }
+  ctx.globalAlpha=1;
+
+  // HUD
+  ctx.fillStyle='rgba(0,0,0,0.5)';
+  ctx.beginPath();ctx.roundRect(10,10,140,70,10);ctx.fill();
+  ctx.fillStyle='#fff';ctx.font='bold 24px sans-serif';ctx.textAlign='left';
+  ctx.fillText(`⚾ ${score}`,22,40);
+  ctx.font='13px sans-serif';ctx.fillStyle='#aaa';
+  ctx.fillText(`Streak: ${streak}  Best: ${best}`,22,60);
+  ctx.fillText(`Misses: ${misses}`,22,75);
+
+  // Messages
+  if(state==='ready'&&pitchTimer<30){
+    ctx.fillStyle='rgba(255,255,255,0.8)';ctx.font='bold 18px sans-serif';ctx.textAlign='center';
+    ctx.fillText('Click/tap to swing when the ball arrives!',240,420);
+    if(score===0){ctx.font='14px sans-serif';ctx.fillStyle='rgba(255,255,255,0.5)';ctx.fillText('Pitch incoming...',240,445);}
+  }
+
+  if(state==='result'&&!ball.active){
+    ctx.fillStyle='rgba(0,0,0,0.4)';ctx.beginPath();ctx.roundRect(120,280,240,60,12);ctx.fill();
+    ctx.fillStyle='#fff';ctx.font='bold 20px sans-serif';ctx.textAlign='center';
+    if(ball.hit){
+      ctx.fillStyle='#ffd700';
+      ctx.fillText('⚡ HOME RUN!',240,316);
+    } else {
+      ctx.fillStyle='#ff6666';
+      ctx.fillText('Strike! Tap to retry',240,316);
+    }
+  }
+}
+
+function loop(){
+  update();
+  draw();
+  if(state==='result'){
+    // Auto-restart after delay
+    setTimeout(()=>{if(state==='result'){state='ready';pitchTimer=30;}},2000);
+  }
+  requestAnimationFrame(loop);
+}
+
+// Start first pitch quickly
+pitchTimer=40;
+loop();
+</script>
+</body>
+</html>
